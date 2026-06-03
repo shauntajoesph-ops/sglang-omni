@@ -11,6 +11,7 @@ import torch
 from sglang_omni.models.higgs_tts.audio_codec import HiggsAudioCodec
 from sglang_omni.models.higgs_tts.payload_types import HiggsTtsState
 from sglang_omni.models.higgs_tts.utils import reverse_delay_pattern
+from sglang_omni.models.tts_common.usage import build_token_usage
 from sglang_omni.pipeline.stage.stream_queue import StreamItem
 from sglang_omni.proto import StagePayload
 from sglang_omni.scheduling.messages import OutgoingMessage
@@ -173,7 +174,12 @@ class HiggsStreamingVocoderScheduler(StreamingSimpleScheduler):
             "modality": "audio",
             "sample_rate": self._sample_rate,
         }
-        usage = self._build_usage(HiggsTtsState.from_dict(payload.data))
+        usage_state = HiggsTtsState.from_dict(payload.data)
+        usage = build_token_usage(
+            prompt_tokens=usage_state.prompt_tokens,
+            completion_tokens=usage_state.completion_tokens,
+            engine_time_s=usage_state.engine_time_s,
+        )
         if usage is not None:
             final_data["usage"] = usage
         messages.append(
@@ -409,7 +415,11 @@ class HiggsStreamingVocoderScheduler(StreamingSimpleScheduler):
             modality="audio",
             source_hint="Higgs TTS vocoder",
         )
-        usage = self._build_usage(state)
+        usage = build_token_usage(
+            prompt_tokens=state.prompt_tokens,
+            completion_tokens=state.completion_tokens,
+            engine_time_s=state.engine_time_s,
+        )
         if usage is not None:
             data["usage"] = usage
         payload.data = data
@@ -447,19 +457,6 @@ class HiggsStreamingVocoderScheduler(StreamingSimpleScheduler):
             codes_TN >= codec_vocab, torch.zeros_like(codes_TN), codes_TN
         )
         return self._codec.decode(codes_TN).detach().to(torch.float32)
-
-    @staticmethod
-    def _build_usage(state: HiggsTtsState) -> dict[str, Any] | None:
-        if not (state.prompt_tokens or state.completion_tokens or state.engine_time_s):
-            return None
-        usage: dict[str, Any] = {
-            "prompt_tokens": state.prompt_tokens,
-            "completion_tokens": state.completion_tokens,
-            "total_tokens": state.prompt_tokens + state.completion_tokens,
-        }
-        if state.engine_time_s:
-            usage["engine_time_s"] = round(state.engine_time_s, 6)
-        return usage
 
     @staticmethod
     def _resolve_samples_per_frame(codec: HiggsAudioCodec) -> int | None:

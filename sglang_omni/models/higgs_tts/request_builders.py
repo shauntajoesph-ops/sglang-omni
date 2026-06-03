@@ -10,9 +10,9 @@ from typing import Any, Callable, Protocol
 
 import torch
 from sglang.srt.managers.schedule_batch import Req
-from sglang.srt.sampling.sampling_params import SamplingParams
 
 from sglang_omni.models.higgs_tts.payload_types import HiggsTtsState
+from sglang_omni.models.tts_common.sampling import build_normalized_sampling_params
 from sglang_omni.proto import StagePayload
 from sglang_omni.scheduling.sglang_backend import SGLangARRequestData
 
@@ -65,21 +65,13 @@ def build_sglang_higgs_request(
     input_ids_list = list(state.prompt_token_ids)
     input_ids = torch.tensor(input_ids_list, dtype=torch.long)
 
-    sp_kwargs: dict[str, Any] = {
-        "max_new_tokens": int(state.max_new_tokens),
-        "temperature": float(state.temperature),
-    }
-    if state.top_p is not None:
-        sp_kwargs["top_p"] = float(state.top_p)
-    if state.top_k is not None:
-        sp_kwargs["top_k"] = int(state.top_k)
-    if state.seed is not None:
-        sp_kwargs["sampling_seed"] = int(state.seed)
-    sampling_params = SamplingParams(**sp_kwargs)
-    # tokenizer_manager.normalize() is bypassed in our custom pipeline;
-    # without it stop_strs / stop_regex_strs stay None and the upstream
-    # scheduler's check_finished trips on ``len(None)``.
-    sampling_params.normalize(tokenizer=None)
+    sampling_params = build_normalized_sampling_params(
+        max_new_tokens=state.max_new_tokens,
+        temperature=state.temperature,
+        top_p=state.top_p,
+        top_k=state.top_k,
+        seed=state.seed,
+    )
 
     # vocab_size = backbone text vocab so cb0 rides sglang's standard sampler path.
     # extra_key namespaces the radix cache per ref-audio fingerprint so prompts
